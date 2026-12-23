@@ -53,11 +53,14 @@ A small, optional smoke test in a disposable repository (consumes usage):
 
 Inspect the subagent UI or `/subagents` where available. Self-reported roles alone do not prove routing or history exclusion. Role instructions are behavioral guidance, not additional sandbox restrictions. If a required model or effort is unavailable, adapt the role configuration deliberately and disclose substitutions rather than silently downgrade a critical review.
 
-To test the installer itself without invoking Codex or using your personal settings:
+To test the installer without using your personal settings, and optionally verify the installed CLI's effective config and skill discovery without making model requests:
 
 ```sh
 python3 -m unittest discover -s tests -v
+python3 scripts/validate_cli.py
 ```
+
+The CLI check requires a compatible local Codex executable. CI runs the Python-only tests on macOS and Linux, without credentials. See [validation and qualification](docs/validation.md) for the remaining authenticated checks and evidence template.
 
 ## Use
 
@@ -69,7 +72,7 @@ Provide the actual scope, requirements, protected resources, acceptance criteria
 
 ## Measure usage
 
-Compare equivalent tasks with the same acceptance criteria, recording the owner and worker models/efforts, available usage metrics, context mode, time, retries, and verification results. Avoid concluding that a cheaper individual call is cheaper end to end if it produces rework. The kit contains no benchmark or guarantee of subscription savings.
+Compare equivalent tasks with the same acceptance criteria, recording the owner and worker models/efforts, available usage metrics, context mode, time, retries, and verification results. Avoid concluding that a cheaper individual call is cheaper end to end if it produces rework. The kit contains no benchmark results or guarantee of subscription savings. Use the [paired benchmark protocol](docs/benchmark.md) for comparable runs.
 
 ## Restore
 
@@ -81,6 +84,10 @@ python3 install.py --restore "/absolute/path/to/backup" --apply
 ```
 
 Restore checks installed contents first. If a file changed after installation, reconcile manually so later edits are not lost. Restore removes newly installed files and restores prior contents and modes. Empty directories and private backups remain. Use only your own trusted backup, then restart Codex.
+
+## Versioning
+
+See [CHANGELOG.md](CHANGELOG.md), [VERSION](VERSION), and the [release checklist](docs/releases.md). A versioned candidate is not an automatically published GitHub release.
 
 ## Official references
 

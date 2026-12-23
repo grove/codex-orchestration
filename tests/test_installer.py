@@ -1,5 +1,6 @@
 """Offline tests: all personal paths are redirected to temporary directories."""
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -14,7 +15,7 @@ class InstallerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.home = Path(self.temp.name)
+        self.home = Path(self.temp.name).resolve()
         self.root = self.home / "custom-codex"
         self.skill = self.home / ".agents/skills/milestone-delivery"
         self.env = dict(os.environ, HOME=str(self.home), CODEX_HOME=str(self.root))
@@ -73,6 +74,80 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(config.read_bytes(), original)
         self.assertEqual(config.stat().st_mode & 0o777, 0o640)
         self.assertEqual(policy.read_bytes(), b"# Existing notes\n")
+
+    def test_original_kit_upgrade_and_exact_rollback(self):
+        fixture = KIT / "tests/fixtures/original-kit"
+        self.root.mkdir()
+        self.skill.mkdir(parents=True)
+        self.root.joinpath("config.toml").write_bytes(fixture.joinpath("config.toml.fixture").read_bytes())
+        self.root.joinpath("AGENTS.md").write_bytes(
+            b"# Existing user notes\n\n" + fixture.joinpath("AGENTS.md.fixture").read_bytes()
+        )
+        shutil.copytree(KIT / "agents", self.root / "agents")
+        for name in ("SKILL.md", "checkpoint.md"):
+            shutil.copyfile(fixture / "milestone-delivery" / (name + ".fixture"), self.skill / name)
+        tracked = [self.root / "config.toml", self.root / "AGENTS.md", *self.skill.iterdir()]
+        originals = {path: path.read_bytes() for path in tracked}
+        self.run_installer("--apply")
+        self.assertEqual(tomllib.loads((self.root / "config.toml").read_text())["service_tier"], "default")
+        self.assertEqual(
+            (self.root / "AGENTS.md").read_bytes(),
+            b"# Existing user notes\n\n" + (KIT / "AGENTS.md").read_bytes(),
+        )
+        for name in ("SKILL.md", "checkpoint.md"):
+            self.assertEqual((self.skill / name).read_bytes(), (KIT / "milestone-delivery" / name).read_bytes())
+        self.assertIn("No changes.", self.run_installer("--apply"))
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--apply")
+        for path, value in originals.items():
+            self.assertEqual(path.read_bytes(), value)
+
+    def test_current_style_config_preserves_notification(self):
+        self.root.mkdir()
+        config = self.root / "config.toml"
+        # Synthetic path: never store personal filesystem paths.
+        original = (
+            'model = "gpt-6-luna"\n'
+            'model_reasoning_effort = "xhigh"\n'
+            'notify = ["/example/notification-client", "turn-ended"]\n'
+            'service_tier = "default"\n'
+            '[agents]\nenabled = true\nmax_concurrent_threads_per_session = 8\n'
+        )
+        config.write_text(original)
+        self.run_installer("--apply")
+        merged = tomllib.loads(config.read_text())
+        self.assertEqual(merged["notify"], ["/example/notification-client", "turn-ended"])
+        self.assertEqual(merged["model"], "gpt-6.3-astra")
+        self.assertEqual(merged["model_reasoning_effort"], "high")
+        self.assertEqual(merged["service_tier"], "default")
+        self.assertEqual(merged["agents"]["max_concurrent_threads_per_session"], 4)
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(config.read_text(), original)
+
+    def test_edited_previous_kit_policy_is_not_overwritten(self):
+        self.root.mkdir()
+        policy = self.root / "AGENTS.md"
+        original = (KIT / "tests/fixtures/original-kit/AGENTS.md.fixture").read_bytes() + b"\nUser edits\n"
+        policy.write_bytes(original)
+        self.run_installer("--apply", success=False)
+        self.assertEqual(policy.read_bytes(), original)
+        self.assertFalse((self.root / "config.toml").exists())
+
+    def test_override_blocks_installation(self):
+        self.root.mkdir()
+        (self.root / "AGENTS.override.md").write_text("# Existing override")
+        self.run_installer("--apply", success=False)
+        self.assertFalse((self.root / "config.toml").exists())
+
+    def test_symlink_target_is_not_changed(self):
+        self.root.mkdir()
+        target = self.home / "target.toml"
+        target.write_text('model = "other"')
+        (self.root / "config.toml").symlink_to(target)
+        self.run_installer("--apply", success=False)
+        self.assertEqual(target.read_text(), 'model = "other"')
+        self.assertFalse(self.skill.exists())
 
     def test_conflicting_role_fails_before_writes(self):
         role = self.root / "agents/repo_mapper.toml"
