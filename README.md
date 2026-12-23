@@ -6,7 +6,7 @@ A risk-aware, usage-conscious configuration kit for personal Codex CLI settings.
 
 | Agent | Model | Reasoning |
 | --- | --- | --- |
-| Owner | GPT-6.3 Astra | High |
+| Owner | User-selected (see profiles below) | User-selected |
 | `repo_mapper` | GPT-6 Luna | High |
 | `implementation_worker` | GPT-6 Luna | XHigh |
 | `test_engineer` | GPT-6 Luna | High |
@@ -14,11 +14,23 @@ A risk-aware, usage-conscious configuration kit for personal Codex CLI settings.
 | `routine_reviewer` | GPT-6.1 Terra | High |
 | `critical_reviewer` | GPT-6.3 Astra | High |
 
-The configuration selects Standard speed (`service_tier = "default"`), enables native subagents, and caps open worker threads at four, excluding the owner. Four is a ceiling, not a target. No new default model or effort is imposed on unnamed agents.
+The installer leaves global `config.toml` unchanged by default, including missing values. The named roles retain their own model and effort settings. No new default model or effort is imposed on unnamed agents.
+
+## Configuration profiles
+
+| Session | Owner | Speed | Open worker limit |
+| --- | --- | --- | --- |
+| Normal Codex session | Your existing preference | Your existing preference | Your existing preference |
+| `codex --profile balanced` | GPT-6.2 Sol High | Standard | 4 |
+| `codex --profile milestone` | GPT-6.3 Astra High | Standard | 4 |
+
+Both profiles enable native subagents. Four is a ceiling, not a target. Profile files are installed as `$CODEX_HOME/balanced.config.toml` and `$CODEX_HOME/milestone.config.toml`. They layer over the global config when explicitly selected; project and managed overrides can still affect the effective settings. Existing nonidentical profile files are conflicts, not overwritten.
+
+A normal session continues to use your configured model and settings. If the file is absent, Codex uses its own defaults; installation does not create it. If agents are explicitly disabled globally, the installer warns and leaves the setting unchanged. Selecting an orchestration profile enables them for that profile, subject to policy.
 
 The policy prefers focused, fresh contexts for bounded tasks and independent review, when isolation is available in the spawn interface. For a continuation on the same assignment, reuse the existing worker if its context remains valuable. `fork_turns="none"` is a conditional example of a spawn option, **not a global TOML setting** or a guaranteed capability of every client. Keep a self-contained brief and report unknown isolation when the option is unavailable.
 
-For routine coordination use Astra High. If an unusually difficult decision justifies more effort, select Ultra temporarily in the model picker (if supported); return to High afterward. The kit does not dynamically switch the owner's model or effort. Cost and model availability depend on the account, client and workload.
+For routine coordination use your chosen model. Consider the balanced profile for everyday engineering or milestone for more demanding architecture. If an unusually difficult decision justifies more effort, select a supported higher effort temporarily, then return to your preferred setting. The kit does not dynamically switch the owner's model or effort. Cost and model availability depend on the account, client and workload.
 
 ## Install or upgrade
 
@@ -35,17 +47,28 @@ python3 install.py --apply   # install after reviewing preview
 
 The installer:
 
-- Merges model, reasoning effort, service tier, agent enablement and concurrency into `$CODEX_HOME/config.toml` (default `~/.codex/config.toml`).
+- Preserves the entire global `$CODEX_HOME/config.toml` byte-for-byte, including unset preferences and file mode. Installs the two optional session profiles separately.
 - Appends personal instructions to `AGENTS.md`, installs six roles in `agents/`, and installs the skill and checkpoint template in `~/.agents/skills/milestone-delivery` even with a custom `CODEX_HOME`.
-- Preserves unrelated TOML values and existing unnamed-agent defaults, warning about the latter. On legacy configurations it updates `max_threads` in place; if both aliases exist it stops for manual reconciliation.
-- Upgrades unmodified policy and skill files from the original milestone kit in place. Edited copies are left for manual reconciliation.
+- Preserves existing unnamed-agent defaults and unrelated TOML values. Warns about unnamed-agent defaults or disabled agents. If both concurrency aliases exist, it stops for manual reconciliation.
+- Upgrades unmodified policy and skill files from the original milestone kit and unmodified policy from version 0.2.0 in place. Edited copies are left for manual reconciliation.
 - Creates a private backup of changed files, with original contents and modes, before applying. Never share this backup: configuration may contain secrets.
 
 There are no network downloads by the installer, sandbox-permission changes, plugins, or repository edits. Changed configuration and policy files are written with mode 0600. If a conflict, duplicate role, symlink, ambiguous TOML key or global override blocks installation, compare the shipped files and reconcile manually before retrying. Project settings, profiles, runtime overrides and managed policy may change effective settings.
 
+### Explicitly adopt global defaults (optional)
+
+Use this only if you want to change your personal global owner to Astra High, service tier to Standard, agents enabled and worker cap to four:
+
+```sh
+python3 install.py --overwrite-defaults          # preview
+python3 install.py --apply --overwrite-defaults  # apply
+```
+
+Only those five global fields are changed; the installer preserves other TOML values. On legacy configs the concurrency alias `max_threads` is updated in place. Profile conflicts still stop installation, even with this flag. Upgrading from an earlier installer does not reconstruct or automatically revert previously overwritten settings; restore an appropriate trusted backup before upgrading if needed, or edit the global config deliberately.
+
 ## Verify once
 
-Start a fresh session. Look for startup warnings. Use the model picker (or `/model`) and the skills picker (or `/skills`) to check that your selected models and milestone-delivery are available. `/debug-config`, where supported, helps inspect configuration precedence; start with `--strict-config` if supported to catch unknown keys.
+Start a fresh session with the desired profile, e.g. `codex --profile milestone`. Look for startup warnings. Use the model picker (or `/model`) and the skills picker (or `/skills`) to check that your selected models and milestone-delivery are available. `/debug-config`, where supported, helps inspect configuration precedence; start with `--strict-config` if supported to catch unknown keys.
 
 A small, optional smoke test in a disposable repository (consumes usage):
 
@@ -64,7 +87,7 @@ The CLI check requires a compatible local Codex executable. CI runs the Python-o
 
 ## Use
 
-Invoke the skill for engineering milestones, not simple standalone requests. For example:
+Select the milestone profile when desired, then invoke the skill for engineering milestones, not simple standalone requests. For example:
 
 > $milestone-delivery Deliver MS-120 against the approved roadmap and qualification plan. Preserve the original checkout. Use the existing tracking issue for context. Stop at a reviewed local candidate. No remote writes.
 

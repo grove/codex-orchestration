@@ -37,18 +37,21 @@ class InstallerTests(unittest.TestCase):
         out = self.run_installer("--apply")
         self.assertIn("Private backup:", out)
         backup, = self.root.glob("milestone-backup-*")
-        config = tomllib.loads((self.root / "config.toml").read_text())
-        self.assertEqual(config, tomllib.loads((KIT / "config.toml").read_text()))
+        self.assertFalse((self.root / "config.toml").exists())
+        for name in ("balanced.config.toml", "milestone.config.toml"):
+            self.assertEqual((self.root / name).read_bytes(), (KIT / "profiles" / name).read_bytes())
         self.assertEqual(len(list((self.root / "agents").glob("*.toml"))), 6)
         for path in (KIT / "agents").glob("*.toml"):
             self.assertEqual(path.read_bytes(), (self.root / "agents" / path.name).read_bytes())
         self.assertTrue((self.skill / "SKILL.md").is_file())
         self.assertIn("No changes.", self.run_installer("--apply"))
         self.run_installer("--restore", str(backup))
-        self.assertTrue((self.root / "config.toml").is_file())
+        self.assertTrue((self.root / "milestone.config.toml").is_file())
         self.run_installer("--restore", str(backup), "--apply")
         self.assertFalse((self.root / "config.toml").exists())
         self.assertFalse((self.skill / "SKILL.md").exists())
+        self.assertFalse((self.root / "balanced.config.toml").exists())
+        self.assertFalse((self.root / "milestone.config.toml").exists())
         self.assertFalse(list((self.root / "agents").glob("*.toml")))
 
     def test_merge_and_restore_preserve_unrelated_values(self):
@@ -59,7 +62,7 @@ class InstallerTests(unittest.TestCase):
         config.chmod(0o640)
         policy = self.root / "AGENTS.md"
         policy.write_bytes(b"# Existing notes\n")
-        out = self.run_installer("--apply")
+        out = self.run_installer("--apply", "--overwrite-defaults")
         self.assertIn("WARNING", out)
         merged = tomllib.loads(config.read_text())
         self.assertEqual(merged["service_tier"], "default")
@@ -89,7 +92,7 @@ class InstallerTests(unittest.TestCase):
         tracked = [self.root / "config.toml", self.root / "AGENTS.md", *self.skill.iterdir()]
         originals = {path: path.read_bytes() for path in tracked}
         self.run_installer("--apply")
-        self.assertEqual(tomllib.loads((self.root / "config.toml").read_text())["service_tier"], "default")
+        self.assertEqual((self.root / "config.toml").read_bytes(), originals[self.root / "config.toml"])
         self.assertEqual(
             (self.root / "AGENTS.md").read_bytes(),
             b"# Existing user notes\n\n" + (KIT / "AGENTS.md").read_bytes(),
@@ -117,13 +120,62 @@ class InstallerTests(unittest.TestCase):
         self.run_installer("--apply")
         merged = tomllib.loads(config.read_text())
         self.assertEqual(merged["notify"], ["/example/notification-client", "turn-ended"])
-        self.assertEqual(merged["model"], "gpt-6.3-astra")
-        self.assertEqual(merged["model_reasoning_effort"], "high")
+        self.assertEqual(merged["model"], "gpt-6-luna")
+        self.assertEqual(merged["model_reasoning_effort"], "xhigh")
         self.assertEqual(merged["service_tier"], "default")
-        self.assertEqual(merged["agents"]["max_concurrent_threads_per_session"], 4)
+        self.assertEqual(merged["agents"]["max_concurrent_threads_per_session"], 8)
+        self.assertEqual(config.read_text(), original)
         backup, = self.root.glob("milestone-backup-*")
         self.run_installer("--restore", str(backup), "--apply")
         self.assertEqual(config.read_text(), original)
+
+    def test_unset_preferences_and_disabled_agents_preserved(self):
+        self.root.mkdir()
+        config = self.root / "config.toml"
+        original = b'# Keep implicit defaults\n[agents]\nenabled = false\nmax_threads = 8\n'
+        config.write_bytes(original)
+        config.chmod(0o640)
+        out = self.run_installer("--apply")
+        self.assertIn("agents.enabled=false retained", out)
+        self.assertEqual(config.read_bytes(), original)
+        self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+        self.assertTrue(tomllib.loads((self.root / "milestone.config.toml").read_text())["agents"]["enabled"])
+
+    def test_explicit_opt_in_fresh_config_and_restore(self):
+        self.run_installer("--overwrite-defaults")
+        self.assertFalse(self.root.exists())
+        self.run_installer("--apply", "--overwrite-defaults")
+        config = self.root / "config.toml"
+        self.assertEqual(tomllib.loads(config.read_text()), tomllib.loads((KIT / "config.toml").read_text()))
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--overwrite-defaults", success=False)
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertFalse(config.exists())
+
+    def test_profile_collision_preserved_even_with_opt_in(self):
+        self.root.mkdir()
+        profile = self.root / "balanced.config.toml"
+        profile.write_text('model = "custom"')
+        self.run_installer("--apply", "--overwrite-defaults", success=False)
+        self.assertEqual(profile.read_text(), 'model = "custom"')
+        self.assertFalse((self.root / "config.toml").exists())
+        self.assertFalse(self.skill.exists())
+
+    def test_v02_policy_upgrade_preserves_global_and_rolls_back(self):
+        self.root.mkdir()
+        policy = self.root / "AGENTS.md"
+        before = b"# Existing notes\n\n" + (KIT / "tests/fixtures/v0.2.0/AGENTS.md.fixture").read_bytes()
+        policy.write_bytes(before)
+        config = self.root / "config.toml"
+        global_before = (KIT / "config.toml").read_bytes()
+        config.write_bytes(global_before)
+        self.run_installer("--apply")
+        self.assertEqual(policy.read_bytes(), b"# Existing notes\n\n" + (KIT / "AGENTS.md").read_bytes())
+        self.assertEqual(config.read_bytes(), global_before)
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(policy.read_bytes(), before)
+        self.assertEqual(config.read_bytes(), global_before)
 
     def test_edited_previous_kit_policy_is_not_overwritten(self):
         self.root.mkdir()
@@ -170,7 +222,7 @@ class InstallerTests(unittest.TestCase):
     def test_restore_refuses_later_edits(self):
         self.run_installer("--apply")
         backup, = self.root.glob("milestone-backup-*")
-        config = self.root / "config.toml"
+        config = self.root / "milestone.config.toml"
         config.write_text("# updated after installation\n")
         self.run_installer("--restore", str(backup), "--apply", success=False)
         self.assertEqual(config.read_text(), "# updated after installation\n")

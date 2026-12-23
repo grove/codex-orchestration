@@ -29,7 +29,7 @@ def run(argv, env, cwd, expect_success=True):
     return result.stdout
 
 
-def verify_config_and_skill(codex, env, project):
+def verify_config_and_skill(codex, env, project, expected, label):
     # Only local, read-only RPCs. No thread/start, turn/start or model requests.
     proc = subprocess.Popen(
         [codex, "app-server", "--strict-config", "--listen", "stdio://"],
@@ -75,7 +75,6 @@ def verify_config_and_skill(codex, env, project):
         }})
         send({"method": "initialized"})
         effective = request(2, "config/read", {"includeLayers": False, "cwd": str(project)})["config"]
-        expected = tomllib.loads((KIT / "config.toml").read_text())
         for key in ("model", "model_reasoning_effort", "service_tier"):
             require(effective.get(key) == expected[key], f"Effective {key} differs from kit default")
         agents = effective.get("agents") or {}
@@ -83,7 +82,7 @@ def verify_config_and_skill(codex, env, project):
             require(agents.get(key) == value, f"Effective agents.{key} differs from kit default")
         for key in ("default_subagent_model", "default_subagent_reasoning_effort"):
             require(agents.get(key) is None, f"Unexpected effective agents.{key}")
-        print("PASS: effective owner model, effort, service tier and worker cap")
+        print(f"PASS: {label}: effective owner model, effort, tier and worker cap")
         result = request(3, "skills/list", {"cwds": [str(project)], "forceReload": True})
         found = [skill for entry in result["data"] for skill in entry.get("skills", [])
                  if skill.get("name") == "milestone-delivery" and skill.get("enabled") is True]
@@ -122,20 +121,56 @@ def main():
             env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home),
                    "CODEX_HOME": str(home / ".codex"), "TMPDIR": str(temp)}
             print(run([exe, "--version"], env, project).strip())
+            config = home / ".codex/config.toml"
+            config.parent.mkdir()
+            original = (
+                b'model = "gpt-6-luna"\nmodel_reasoning_effort = "xhigh"\n'
+                b'service_tier = "default"\n[agents]\nenabled = true\n'
+                b'max_concurrent_threads_per_session = 8\n'
+            )
+            config.write_bytes(original)
             run([sys.executable, str(KIT / "install.py"), "--apply"], env, project)
+            require(config.read_bytes() == original, "Default install modified global settings")
+            print("PASS: original global configuration preserved byte-for-byte")
             startup = [exe, "app-server", "--strict-config", "--print-startup-config"]
             json.loads(run(startup, env, project))
             print("PASS: strict startup configuration")
-            config = home / ".codex/config.toml"
-            original = config.read_bytes()
             try:
                 config.write_bytes(b"unknown_orchestration_validation_key = true\n" + original)
                 run(startup, env, project, expect_success=False)
                 print("PASS: unknown key rejected in strict mode")
             finally:
                 config.write_bytes(original)
-            verify_config_and_skill(exe, env, project)
-            print("NOT TESTED: authenticated routing, context exclusion, actual service tier or usage")
+            verify_config_and_skill(exe, env, project, tomllib.loads(original.decode()), "preserved global")
+            for name in ("balanced", "milestone"):
+                profile = config.parent / f"{name}.config.toml"
+                profile_bytes = profile.read_bytes()
+                require(profile_bytes == (KIT / "profiles" / profile.name).read_bytes(),
+                        f"Installed {name} profile differs from source")
+                # The app-server subcommand does not accept --profile on all versions.
+                # Verify selection via the local MCP list command (no servers configured).
+                selected = [exe, "--profile", name, "mcp", "list"]
+                run(selected, env, project)
+                try:
+                    profile.write_bytes(b"invalid [ profile syntax")
+                    run(selected, env, project, expect_success=False)
+                    print(f"PASS: {name} profile selection and malformed-profile negative control")
+                finally:
+                    profile.write_bytes(profile_bytes)
+                # Check the profile's values as a standalone temporary config.
+                # This verifies parsing and effective values, not layered runtime routing.
+                try:
+                    config.write_bytes(profile_bytes)
+                    json.loads(run(startup, env, project))
+                    verify_config_and_skill(exe, env, project, tomllib.loads(profile_bytes.decode()),
+                                            f"{name} profile as standalone config")
+                finally:
+                    config.write_bytes(original)
+            require(config.read_bytes() == original, "Global settings changed during validation")
+            run([sys.executable, str(KIT / "install.py"), "--apply", "--overwrite-defaults"], env, project)
+            verify_config_and_skill(exe, env, project, tomllib.loads((KIT / "config.toml").read_text()),
+                                    "explicit global opt-in")
+            print("NOT TESTED: layered session metadata, authenticated routing, context exclusion, actual request tier or usage")
             return 0
     except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

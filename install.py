@@ -1,4 +1,4 @@
-"""Install personal Codex defaults. Requires Python 3.11+."""
+"""Install Codex orchestration profiles and guidance. Requires Python 3.11+."""
 import argparse, hashlib, json, os, re, tempfile, tomllib, stat
 from pathlib import Path
 from copy import deepcopy
@@ -9,10 +9,12 @@ root=Path(os.environ.get('CODEX_HOME') or home/'.codex').expanduser().absolute()
 skill=home/'.agents/skills/milestone-delivery'
 parser=argparse.ArgumentParser(description=__doc__)
 parser.add_argument('--apply',action='store_true',help='write changes after validation')
+parser.add_argument('--overwrite-defaults',action='store_true',help='opt in to changing five global configuration settings')
 parser.add_argument('--restore',type=Path,help='restore backup directory printed at install')
 args=parser.parse_args()
 def check(ok,msg):
     if not ok: raise SystemExit(str(msg))
+check(not (args.restore and args.overwrite_defaults),'--restore and --overwrite-defaults cannot be combined')
 def read(p):
     check(not any(q.is_symlink() for q in [p,*p.parents]),f'Symlink path, merge manually: {p}')
     check(not p.exists() or p.is_file(),f'Expected file: {p}')
@@ -36,6 +38,11 @@ def merge(data):
     check(not ('max_threads' in a and 'max_concurrent_threads_per_session' in a), 'Both concurrency keys present; merge manually')
     for k in ['default_subagent_model','default_subagent_reasoning_effort']:
         if k in a: print('WARNING existing agents.'+k+' retained, unnamed agents may use this default.')
+    if not args.overwrite_defaults:
+        if a.get('enabled') is False:
+            print('WARNING global agents.enabled=false retained; select an orchestration profile to enable agents for that session.')
+        print('Leave global config untouched (including unset preferences).')
+        return data
     for section,values in [('',{k:v for k,v in desired.items() if k!='agents'}),('agents',desired['agents'])]:
         obj=a if section else expected
         for k,v in values.items():
@@ -56,7 +63,10 @@ def merge(data):
     return s.encode()
 # Permit upgrades only from the exact files shipped by the original kit.
 # Edited copies must be reconciled manually; the backup still records all changes.
-previous_policy = "915e6a0ef203fd2877244682c05a1686442f6875126ca19eaf6e38814f180248"
+previous_policies = {
+    "915e6a0ef203fd2877244682c05a1686442f6875126ca19eaf6e38814f180248",
+    "9ff403419233511b3a37ed3eb04000b6407f178d73e6aacc2cad962300612836",
+}
 previous_skill = {
     "SKILL.md": "b2adce09ac4ee5208a3d23b882af6781f6aaf172ff845aa5005fabcc0d66df87",
     "checkpoint.md": "49c546542937f0f12b5f4e13db0f987579e3fb1f2af0bf0f388a23715b5e0274",
@@ -69,7 +79,7 @@ def merge_policy(existing, desired):
     heading = b'## Personal engineering defaults'
     if heading in existing:
         start = existing.find(heading)
-        check(digest(existing[start:]) == previous_policy,
+        check(digest(existing[start:]) in previous_policies,
               'Existing policy differs. Reconcile manually.')
         return existing[:start] + desired
     return existing + b'\n\n' + desired
@@ -80,6 +90,10 @@ for p in (src/'agents').glob('*.toml'):
     check(d['name']==p.stem and all(d[k] for k in ['description','developer_instructions','model','model_reasoning_effort']),p)
     files[root/'agents'/p.name]=p
 check(len(files)==8,'Expected six agent files')
+for name in ('balanced.config.toml','milestone.config.toml'):
+    p=src/'profiles'/name
+    tomllib.loads(p.read_text())
+    files[root/name]=p
 for n in ['SKILL.md','checkpoint.md']: files[skill/n]=src/'milestone-delivery'/n
 old={p:read(p) for p in files}
 modes={p:stat.S_IMODE(p.stat().st_mode) if p.exists() else 0o600 for p in files}

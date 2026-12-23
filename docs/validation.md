@@ -11,11 +11,20 @@ python3 -m unittest discover -s tests -v
 python3 scripts/validate_cli.py
 ```
 
-The latter requires a compatible preinstalled Codex CLI providing strict startup validation and the public app-server config/skill read RPCs. It creates a clean, temporary home and project, passes a minimal environment rather than forwarding your credentials, installs into that home, checks that the strict parser rejects a deliberately unknown key, reads the effective config, and checks discovery of the milestone skill. It never starts a model turn or invokes the configured agents. Failure on an older client is a compatibility gap, not permission to change your normal config.
+The latter requires a compatible preinstalled Codex CLI providing strict startup validation and the public app-server config/skill read RPCs. It creates a clean, temporary home and project, passes a minimal environment rather than forwarding your credentials, installs into that home, checks preservation of a sample global config, strict-parser rejection of a deliberately unknown key, profile selection (including malformed-profile negative controls), profile values when loaded as standalone temporary configs, explicit opt-in global defaults, and skill discovery. Actual layered session metadata still requires manual verification. It never starts a model turn or invokes the configured agents. Failure on an older client is a compatibility gap, not permission to change your normal config.
 
 CI runs the Python-only checks on macOS and Linux for Python 3.11, 3.12 and 3.13. It does not install Codex, use credentials, invoke model turns or verify account-specific features.
 
-## Candidate validation record
+## Candidate validation record (0.3.0)
+
+On 2026-12-23, in a Linux test environment:
+
+- Installer regression suite: 14/14 passed on Python 3.12.16 and 3.13.5.
+- Offline CLI validator: passed on Codex 0.172.0-alpha.2 with both Python versions, including global preservation, strict startup, both profile-selection negative controls, standalone profile values, skill discovery and explicit opt-in.
+- Python syntax, TOML, profile equivalence, workflow YAML, and personal-path checks passed.
+- Authenticated model routing, layered session metadata and empirical usage remain unverified; see Actions for the candidate's CI results.
+
+## Previous candidate validation record (0.2.0)
 
 On 2026-12-23, in a Linux test environment:
 
@@ -34,7 +43,7 @@ These observations describe the tested environment, not all Codex versions or ac
 
 Run on your own authenticated CLI after reviewing the installer preview. Keep all model calls within your account, repositories and authorized tasks. Never copy authentication files or raw sensitive transcripts into shared evidence.
 
-1. Start a fresh Standard-speed session. Check the model and effort in the picker, and inspect effective config with `/debug-config` where available. Record CLI version, kit revision, account/workspace model availability and effective settings. Distinguish configured values from provider-observed request metadata.
+1. Start a fresh session using `codex --profile milestone` for the expected values in the table; repeat with `codex --profile balanced` (Sol High), and with no profile (your unchanged preferences). Check the model and effort in the picker, and inspect effective config with `/debug-config` where available. Record CLI version, kit revision, account/workspace model availability and effective settings. Distinguish configured values from provider-observed request metadata.
 2. In a small disposable repository containing only a toy local project, run the read-only smoke test in the README. Expand it to each named role, one at a time if necessary; confirm the worker name, actual model and reasoning effort from available runtime metadata. If routing metadata is missing, record unknown rather than relying on a worker's self-report.
 3. To assess context exclusion, compare a fresh focused assignment with a continuation on a toy task. Use a short, non-sensitive unrelated marker in the parent conversation; omit it from the fresh brief. If supported, inspect the actual context mode/metadata. Do not treat a model's ability or inability to recall a marker as definitive proof of isolation.
 4. Verify the effective speed and, if exposed, actual request tier from the client or provider metadata. Check that the worker count never exceeds the configured ceiling. Keep this exercise small; no need to deliberately exhaust concurrency or allowance.

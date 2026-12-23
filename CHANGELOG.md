@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 — pending authenticated qualification
+
+- Preserve global configuration byte-for-byte by default, including absent settings.
+- Add opt-in balanced and milestone configuration profiles plus explicit `--overwrite-defaults` preview/apply mode.
+- Update policy to respect the selected owner model and effective concurrency ceiling.
+- Add previous-version upgrades, profile collision checks, preservation and rollback coverage; validate profile selection offline.
+
 ## 0.2.0 — pending authenticated qualification
 
 - Add an offline CLI validator for strict startup config, effective configuration and skill discovery in an isolated home.
