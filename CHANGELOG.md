@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Defer to project-owned workflows and qualified specialists; give every delegate explicit project policy and revision context.
+- Support optional candidate-scoped project review/check requirements and additional project-role routing observations.
+- Verify project skill coexistence and preserve upgrades from the merged 0.4.0 policy/skill baseline.
+
 - Restrict model migration to the existing managed roles, profiles and their tracking record.
 - Resume interrupted restores while protecting later edits and permission changes.
 - Separate command parsing, installation planning and file transactions.

@@ -24,7 +24,7 @@ The installer leaves global `config.toml` unchanged by default, including missin
 | `codex --profile balanced` | GPT-6.2 Sol High | Standard | 4 |
 | `codex --profile milestone` | GPT-6.3 Astra High | Standard | 4 |
 
-Both profiles enable native subagents. Four is a ceiling, not a target. Profile files are installed as `$CODEX_HOME/balanced.config.toml` and `$CODEX_HOME/milestone.config.toml`. They layer over the global config when explicitly selected; project and managed overrides can still affect the effective settings. Existing nonidentical profile files are conflicts by default. Explicit model migrations can update only exact, previously kit-managed files.
+Both profiles enable native subagents. Four is the recommended initial ceiling for these profiles; choose actual parallelism within effective client limits and project requirements. Profile files are installed as `$CODEX_HOME/balanced.config.toml` and `$CODEX_HOME/milestone.config.toml`. They layer over the global config when explicitly selected; project and managed overrides can still affect the effective settings. Existing nonidentical profile files are conflicts by default. Explicit model migrations can update only exact, previously kit-managed files.
 
 A normal session continues to use your configured model and settings. If the file is absent, Codex uses its own defaults; installation does not create it. If agents are explicitly disabled globally, the installer warns and leaves the setting unchanged. Selecting an orchestration profile enables them for that profile, subject to policy.
 
@@ -50,7 +50,7 @@ The installer:
 - Preserves the entire global `$CODEX_HOME/config.toml` byte-for-byte, including unset preferences and file mode. Installs the two optional session profiles separately.
 - Appends personal instructions to `AGENTS.md`, installs six roles in `agents/`, and installs the skill and checkpoint template in `~/.agents/skills/milestone-delivery` even with a custom `CODEX_HOME`.
 - Preserves existing unnamed-agent defaults and unrelated TOML values. Warns about unnamed-agent defaults or disabled agents. If both concurrency aliases exist, it stops for manual reconciliation.
-- Upgrades unmodified policy and skill files from the original milestone kit and unmodified policy from versions 0.2.0 and 0.3.0 in place. Edited copies are left for manual reconciliation.
+- Upgrades recognized unmodified policy and skill files from the original kit, the 0.2.0/0.3.0 policy and the merged 0.4.0 baseline in place. Edited copies are left for manual reconciliation.
 - Creates a private backup of changed files, with original contents and modes, before applying. Never share this backup: configuration may contain secrets.
 
 There are no network downloads by the installer, sandbox-permission changes, plugins, or repository edits. Changed configuration and policy files are written with mode 0600. If a conflict, duplicate role, symlink, ambiguous TOML key or global override blocks installation, compare the shipped files and reconcile manually before retrying. Project settings, profiles, runtime overrides and managed policy may change effective settings.
@@ -80,6 +80,14 @@ python3 install.py --update-models --apply --catalog /path/to/catalog.json --reg
 
 Review the preview before applying. Preserve the approved registry for subsequent installs. Migration requires all six roles and both profiles to be present and recognized. Run a normal install separately for missing files, policy or skill upgrades. The migration flag changes only model and effort fields in unmodified previously managed files, never global preferences. The private `orchestration-managed.json` record and all changed native files are backed up together; edited files block migration and require manual reconciliation. A clean first install of the shipped registry remains offline.
 
+## Use with existing project workflows
+
+Prefer the project's own specialist roles and milestone, resumption, reassessment,
+review and evidence procedures. The personal roles and generic milestone skill
+fill remaining gaps; no project changes or additional governance are required.
+See [project compatibility](docs/project-compatibility.md) for role selection,
+explicit delegate policy context, adaptive allocation and a qualification example.
+
 ## Verify once
 
 Start a fresh session with the desired profile, e.g. `codex --profile milestone`. Look for startup warnings. Use the model picker (or `/model`) and the skills picker (or `/skills`) to check that your selected models and milestone-delivery are available. `/debug-config`, where supported, helps inspect configuration precedence; start with `--strict-config` if supported to catch unknown keys.
@@ -108,7 +116,7 @@ These tools run offline and check supplied records. Collect runtime evidence sep
 
 ## Use
 
-Select the milestone profile when desired, then invoke the skill for engineering milestones, not simple standalone requests. For example:
+Select the milestone profile when desired and follow the project workflow; invoke the generic skill to fill gaps for engineering milestones, not simple standalone requests. For example:
 
 > $milestone-delivery Deliver MS-120 against the approved roadmap and qualification plan. Preserve the original checkout. Use the existing tracking issue for context. Stop at a reviewed local candidate. No remote writes.
 

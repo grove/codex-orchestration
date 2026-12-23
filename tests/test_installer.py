@@ -24,10 +24,10 @@ class InstallerTests(unittest.TestCase):
         self.skill = self.home / ".agents/skills/milestone-delivery"
         self.env = dict(os.environ, HOME=str(self.home), CODEX_HOME=str(self.root))
 
-    def run_installer(self, *args, success=True):
+    def run_installer(self, *args, success=True, cwd=None):
         result = subprocess.run(
             [sys.executable, str(KIT / "install.py"), *args],
-            env=self.env,
+            env=self.env, cwd=cwd,
             capture_output=True,
             text=True,
         )
@@ -280,6 +280,79 @@ class InstallerTests(unittest.TestCase):
         backup, = self.root.glob("milestone-backup-*")
         self.run_installer("--restore", str(backup), "--apply")
         self.assertEqual(checkpoint.read_bytes(), old)
+
+    def seed_pre_compat_policy(self):
+        fixture = KIT / "tests/fixtures/pre-compat"
+        self.run_installer("--apply")
+        original = {
+            self.root / "AGENTS.md": b"# Personal notes\n\n" + (fixture / "AGENTS.md.fixture").read_bytes(),
+            **{self.skill / name: (fixture / "milestone-delivery" / (name + ".fixture")).read_bytes()
+               for name in ("SKILL.md", "checkpoint.md")}
+        }
+        for path, payload in original.items():
+            path.write_bytes(payload)
+            path.chmod(0o640)
+        return original
+
+    def test_pre_compat_upgrade_preview_apply_restore(self):
+        original = self.seed_pre_compat_policy()
+        config = self.root / "config.toml"
+        config.write_text('model = "personal-model"\n')
+        config.chmod(0o640)
+        state = self.root / "orchestration-managed.json"
+        state_before = state.read_bytes()
+        roles_before = {p: p.read_bytes() for p in (self.root / "agents").glob("*.toml")}
+        self.run_installer()
+        self.assertEqual(original, {p: p.read_bytes() for p in original})
+        out = self.run_installer("--apply")
+        backup = Path(next(line.split("Private backup: ", 1)[1] for line in out.splitlines()
+                           if line.startswith("Private backup: ")))
+        self.assertEqual((self.root / "AGENTS.md").read_bytes(),
+                         b"# Personal notes\n\n" + (KIT / "AGENTS.md").read_bytes())
+        for name in ("SKILL.md", "checkpoint.md"):
+            self.assertEqual((self.skill / name).read_bytes(), (KIT / "milestone-delivery" / name).read_bytes())
+        self.assertEqual(config.read_text(), 'model = "personal-model"\n')
+        self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(state.read_bytes(), state_before)
+        self.assertEqual(roles_before, {p: p.read_bytes() for p in roles_before})
+        self.assertIn("No changes.", self.run_installer("--apply"))
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(original, {p: p.read_bytes() for p in original})
+        self.assertTrue(all(p.stat().st_mode & 0o777 == 0o640 for p in original))
+
+    def test_pre_compat_upgrade_refuses_edited_policy_or_skill(self):
+        original = self.seed_pre_compat_policy()
+        for path, payload in original.items():
+            with self.subTest(path=path.name):
+                path.write_bytes(payload + b"\n# Personal edit\n")
+                before = {p: p.read_bytes() for p in original}
+                backups = set(self.root.glob("milestone-backup-*"))
+                self.run_installer("--apply", success=False)
+                self.assertEqual(before, {p: p.read_bytes() for p in original})
+                self.assertEqual(backups, set(self.root.glob("milestone-backup-*")))
+                path.write_bytes(payload)
+
+    def test_install_migrate_restore_leave_project_files_unchanged(self):
+        project = self.home / "project"
+        shutil.copytree(KIT / "tests/fixtures/project", project)
+
+        def snapshot():
+            return {p.relative_to(project): (p.read_bytes(), p.stat().st_mode)
+                    for p in project.rglob("*") if p.is_file()}
+
+        before = snapshot()
+        self.run_installer(cwd=project)
+        self.assertEqual(before, snapshot())
+        self.run_installer("--apply", cwd=project)
+        self.assertEqual(before, snapshot())
+        initial, = self.root.glob("milestone-backup-*")
+        out = self.run_installer(*self.migration_args(), "--apply", cwd=project)
+        migrated = Path(next(line.split("Private backup: ", 1)[1] for line in out.splitlines()
+                             if line.startswith("Private backup: ")))
+        self.assertEqual(before, snapshot())
+        self.run_installer("--restore", str(migrated), "--apply", cwd=project)
+        self.run_installer("--restore", str(initial), "--apply", cwd=project)
+        self.assertEqual(before, snapshot())
 
     def test_explicit_migration_preview_apply_rollback(self):
         self.run_installer("--apply")
