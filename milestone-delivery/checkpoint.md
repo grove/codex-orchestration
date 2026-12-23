@@ -14,3 +14,8 @@
 - Experiment cleanup and remaining resources
 - CI and exact merged revision verification
 - Next action, blocker or acceptance recommendation
+
+For a machine-readable handoff, keep a private JSON record of the candidate,
+authors, risk level, required checks, fresh independent review and unresolved
+risks. See docs/evidence.md in the kit checkout for examples and the offline
+checker. Record missing observations as unknown.

@@ -198,6 +198,89 @@ class InstallerTests(unittest.TestCase):
             for model, efforts in pairs.items()], "nextCursor": None}))
         return registry, catalog
 
+    def migration_args(self):
+        registry, catalog = self.migration_inputs()
+        return ("--update-models", "--registry", str(registry), "--catalog", str(catalog))
+
+    def test_migration_never_installs_missing_files(self):
+        args = self.migration_args()
+        for flags in ((), ("--apply",)):
+            self.assertIn("Missing migration target", self.run_installer(*args, *flags, success=False))
+            self.assertFalse(self.root.exists())
+            self.assertFalse(self.skill.exists())
+        self.run_installer("--apply")
+        (self.root / "milestone.config.toml").unlink()
+        before = {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
+        self.run_installer(*args, "--apply", success=False)
+        self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+
+    def test_migration_ignores_personal_files(self):
+        self.run_installer("--apply")
+        (self.root / "AGENTS.md").unlink()
+        (self.skill / "SKILL.md").unlink()
+        checkpoint = self.skill / "checkpoint.md"
+        checkpoint.write_text("personal notes")
+        config = self.root / "config.toml"
+        config.write_text("invalid [ TOML")
+        self.run_installer(*self.migration_args(), "--apply")
+        self.assertEqual(config.read_text(), "invalid [ TOML")
+        self.assertEqual(checkpoint.read_text(), "personal notes")
+        self.assertFalse((self.root / "AGENTS.md").exists())
+        self.assertFalse((self.skill / "SKILL.md").exists())
+        self.assertIn("example-approved-successor", (self.root / "agents/repo_mapper.toml").read_text())
+
+    def test_migration_rejects_duplicate_role(self):
+        self.run_installer("--apply")
+        (self.root / "agents/extra.toml").write_text('name = "repo_mapper"')
+        self.assertIn("Duplicate role", self.run_installer(*self.migration_args(), "--apply", success=False))
+        self.assertEqual((self.root / "agents/repo_mapper.toml").read_bytes(), NATIVE["agents/repo_mapper.toml"])
+
+    def test_migration_rejects_partial_ownership_even_if_target_matches(self):
+        self.run_installer("--apply")
+        state = self.root / "orchestration-managed.json"
+        record = json.loads(state.read_text())
+        del record["files"]["profiles/balanced.config.toml"]
+        state.write_text(json.dumps(record))
+        self.assertIn("Unmanaged", self.run_installer(*self.migration_args(), "--apply", success=False))
+
+    def test_resume_partial_restore_and_repeat(self):
+        self.root.mkdir()
+        policy = self.root / "AGENTS.md"
+        policy.write_text("personal")
+        policy.chmod(0o640)
+        self.run_installer("--apply")
+        backup, = self.root.glob("milestone-backup-*")
+        args = ("--restore", str(backup))
+        policy.write_text("personal")
+        policy.chmod(0o640)
+        (self.root / "orchestration-managed.json").unlink()
+        self.run_installer(*args)
+        self.assertTrue((self.skill / "SKILL.md").exists())
+        self.run_installer(*args, "--apply")
+        self.assertFalse((self.skill / "SKILL.md").exists())
+        self.assertEqual(policy.read_text(), "personal")
+        self.assertEqual(policy.stat().st_mode & 0o777, 0o640)
+        self.assertIn("No changes", self.run_installer(*args, "--apply"))
+
+    def test_partial_restore_rejects_unrelated_mode_change(self):
+        self.run_installer("--apply")
+        backup, = self.root.glob("milestone-backup-*")
+        (self.root / "balanced.config.toml").unlink()
+        (self.skill / "SKILL.md").chmod(0o640)
+        self.run_installer("--restore", str(backup), "--apply", success=False)
+        self.assertTrue((self.root / "milestone.config.toml").exists())
+
+    def test_v04_checkpoint_upgrade_and_restore(self):
+        self.skill.mkdir(parents=True)
+        checkpoint = self.skill / "checkpoint.md"
+        old = (KIT / "tests/fixtures/v0.4.0/checkpoint.md.fixture").read_bytes()
+        checkpoint.write_bytes(old)
+        self.run_installer("--apply")
+        self.assertEqual(checkpoint.read_bytes(), (KIT / "milestone-delivery/checkpoint.md").read_bytes())
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(checkpoint.read_bytes(), old)
+
     def test_explicit_migration_preview_apply_rollback(self):
         self.run_installer("--apply")
         registry, catalog = self.migration_inputs()
@@ -277,7 +360,8 @@ class InstallerTests(unittest.TestCase):
         registry, catalog = self.migration_inputs()
         self.run_installer("--update-models","--apply","--registry",str(registry),"--catalog",str(catalog))
         self.assertEqual(tomllib.loads((self.root/"agents/repo_mapper.toml").read_text())["model"], "example-approved-successor")
-        self.assertEqual((self.root/"AGENTS.md").read_bytes(), (KIT/"AGENTS.md").read_bytes())
+        self.assertEqual((self.root/"AGENTS.md").read_bytes(), (fixture/"AGENTS.md.fixture").read_bytes())
+        self.assertFalse(self.skill.exists())
 
     def test_edited_previous_kit_policy_is_not_overwritten(self):
         self.root.mkdir()
