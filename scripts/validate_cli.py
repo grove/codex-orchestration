@@ -18,6 +18,8 @@ TIMEOUT = 20
 sys.path.insert(0, str(KIT))
 from model_registry import load_registry, targets
 NATIVE = targets(load_registry(KIT / "models.toml"))
+PROJECT_FIXTURE = KIT / "tests/fixtures/project"
+EXPECTED_SKILLS = ("milestone-delivery", "project-resume", "project-reassess")
 
 
 def require(condition, message):
@@ -85,12 +87,14 @@ def verify_config_and_skill(codex, env, project, expected, label):
             require(agents.get(key) == value, f"Effective agents.{key} differs from kit default")
         for key in ("default_subagent_model", "default_subagent_reasoning_effort"):
             require(agents.get(key) is None, f"Unexpected effective agents.{key}")
-        print(f"PASS: {label}: effective owner model, effort, tier and worker cap")
+        require(effective.get("project_doc_max_bytes") == 65536, "Project config layer not retained")
+        print(f"PASS: {label}: effective owner model, effort, tier, worker cap and project config layer")
         result = request(3, "skills/list", {"cwds": [str(project)], "forceReload": True})
-        found = [skill for entry in result["data"] for skill in entry.get("skills", [])
-                 if skill.get("name") == "milestone-delivery" and skill.get("enabled") is True]
-        require(len(found) == 1, "Expected exactly one enabled milestone-delivery skill")
-        print("PASS: milestone-delivery skill discovered and enabled")
+        skills = [skill for entry in result["data"] for skill in entry.get("skills", [])]
+        for name in EXPECTED_SKILLS:
+            found = [skill for skill in skills if skill.get("name") == name and skill.get("enabled") is True]
+            require(len(found) == 1, f"Expected exactly one enabled {name} skill")
+        print("PASS: personal and project skills discovered and enabled")
     finally:
         proc.terminate()
         try:
@@ -120,10 +124,15 @@ def main():
             temp = root / "tmp"
             for path in (home, project, temp):
                 path.mkdir()
+            shutil.copytree(PROJECT_FIXTURE, project, dirs_exist_ok=True)
+            project_before = {p.relative_to(project): p.read_bytes()
+                              for p in project.rglob("*") if p.is_file()}
             # Deliberately do not inherit API keys, auth tokens, hooks or user's CODEX_HOME.
             env = {"PATH": os.environ.get("PATH", ""), "HOME": str(home),
                    "CODEX_HOME": str(home / ".codex"), "TMPDIR": str(temp)}
             print(run([exe, "--version"], env, project).strip())
+            run(["git", "init", "-q"], env, project)
+            trust = ('\n[projects.' + json.dumps(str(project)) + ']\ntrust_level = "trusted"\n').encode()
             config = home / ".codex/config.toml"
             config.parent.mkdir()
             original = (
@@ -131,6 +140,7 @@ def main():
                 b'service_tier = "default"\n[agents]\nenabled = true\n'
                 b'max_concurrent_threads_per_session = 8\n'
             )
+            original += trust
             config.write_bytes(original)
             run([sys.executable, str(KIT / "install.py"), "--apply"], env, project)
             require(config.read_bytes() == original, "Default install modified global settings")
@@ -163,7 +173,7 @@ def main():
                 # Check the profile's values as a standalone temporary config.
                 # This verifies parsing and effective values, not layered runtime routing.
                 try:
-                    config.write_bytes(profile_bytes)
+                    config.write_bytes(profile_bytes + trust)
                     json.loads(run(startup, env, project))
                     verify_config_and_skill(exe, env, project, tomllib.loads(profile_bytes.decode()),
                                             f"{name} profile as standalone config")
@@ -173,7 +183,22 @@ def main():
             run([sys.executable, str(KIT / "install.py"), "--apply", "--overwrite-defaults"], env, project)
             verify_config_and_skill(exe, env, project, tomllib.loads(NATIVE["config.toml"].decode()),
                                     "explicit global opt-in")
-            print("NOT TESTED: layered session metadata, authenticated routing, context exclusion, actual request tier or usage")
+            # Exercise precedence with a conflicting key, independently of
+            # profile selection (which app-server cannot inspect on all clients).
+            local_config = project / ".codex/config.toml"
+            local_before = local_config.read_bytes()
+            try:
+                local_config.write_bytes(local_before + b'\n[agents]\nmax_concurrent_threads_per_session = 2\n')
+                expected_override = tomllib.loads(NATIVE["config.toml"].decode())
+                expected_override["agents"]["max_concurrent_threads_per_session"] = 2
+                verify_config_and_skill(exe, env, project, expected_override,
+                                        "project worker limit overrides user limit")
+            finally:
+                local_config.write_bytes(local_before)
+            require(all((project / path).read_bytes() == data for path, data in project_before.items()),
+                    "Project fixture files modified")
+            print("PASS: project config, roles, skills and policy files preserved")
+            print("NOT TESTED: project role discovery, layered session metadata, authenticated routing, policy loading by workers, context exclusion, actual request tier or usage")
             return 0
     except (RuntimeError, OSError, subprocess.TimeoutExpired, ValueError, KeyError, TypeError) as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

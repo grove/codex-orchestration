@@ -1,0 +1,3 @@
+name = "project_architect"
+description = "Synthetic project architecture specialist"
+developer_instructions = "Read AGENTS.md and PROJECT.md, then assess the assigned revision independently."

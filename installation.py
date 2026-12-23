@@ -49,6 +49,7 @@ def merge(data, rendered, overwrite_defaults):
 # Permit upgrades only from the exact files shipped by the original kit.
 # Edited copies must be reconciled manually; the backup still records all changes.
 previous_policies = {
+    "af4df963d8337323ca7426784002cd076a9daa49dd48c46bd200139c864a8f68",  # merged 0.4.0 / PR #1
     "915e6a0ef203fd2877244682c05a1686442f6875126ca19eaf6e38814f180248",
     "9ff403419233511b3a37ed3eb04000b6407f178d73e6aacc2cad962300612836",
     "7e647c881b420d62025593964b1875fd643a51e47e98e4200a3d97c70096e3c5",
@@ -76,6 +77,11 @@ def merge_policy(existing, desired):
 
 
 previous_checkpoint = '040df1e482366000426838571afd2a56b44db446b6174c2bd04ac8568f3aff57'
+# Exact files shipped at the merged 0.4.0/PR #1 baseline.
+pre_compat_skill = {
+    "SKILL.md": "1143bb7926695299e43bbb7e4065d916d241dd6048642316899adc70a95f03a3",
+    "checkpoint.md": "180c070a023cc1db298c84c7cf6812f221475256485900ab52634b0f5c4fdd06",
+}
 
 
 def destinations(root, skill):
@@ -151,7 +157,7 @@ def plan_install(root, files, managed, rendered, migrate, overwrite):
         elif p == root / 'AGENTS.md' and old[p]:
             v = merge_policy(old[p], v)
         elif f.parent == src / 'milestone-delivery' and old[p] is not None:
-            allowed = {previous_skill[p.name]}
+            allowed = {previous_skill[p.name], pre_compat_skill[p.name]}
             if p.name == 'checkpoint.md':
                 allowed.add(previous_checkpoint)
             check(old[p] == v or digest(old[p]) in allowed, f'File conflict, merge manually: {p}')
