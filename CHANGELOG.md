@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Restrict model migration to the existing managed roles, profiles and their tracking record.
+- Resume interrupted restores while protecting later edits and permission changes.
+- Separate command parsing, installation planning and file transactions.
+- Add offline milestone and routing checks and paired usage reporting.
+
 ## 0.4.0 — pending authenticated qualification
 
 - Centralize explicit model IDs and allowed efforts in a capability-tier registry; render native configurations from stable role/profile templates.

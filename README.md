@@ -78,7 +78,7 @@ python3 install.py --update-models --catalog /path/to/catalog.json --registry /p
 python3 install.py --update-models --apply --catalog /path/to/catalog.json --registry /path/to/proposed-models.toml
 ```
 
-Review the preview before applying. Preserve the approved registry for subsequent installs. The migration flag changes only model and effort fields in unmodified previously managed files, never global preferences. The private `orchestration-managed.json` record and all changed native files are backed up together; edited files block migration and require manual reconciliation. A clean first install of the shipped registry remains offline.
+Review the preview before applying. Preserve the approved registry for subsequent installs. Migration requires all six roles and both profiles to be present and recognized. Run a normal install separately for missing files, policy or skill upgrades. The migration flag changes only model and effort fields in unmodified previously managed files, never global preferences. The private `orchestration-managed.json` record and all changed native files are backed up together; edited files block migration and require manual reconciliation. A clean first install of the shipped registry remains offline.
 
 ## Verify once
 
@@ -98,6 +98,13 @@ python3 scripts/validate_cli.py
 ```
 
 The CLI check requires a compatible local Codex executable. CI runs the Python-only tests on macOS and Linux, without credentials. See [validation and qualification](docs/validation.md) for the remaining authenticated checks and evidence template.
+
+## Evidence and usage
+
+- [Check a private milestone handoff or runtime routing observations](docs/evidence.md) against the candidate revision, review requirements or approved registry.
+- [Compare paired usage records](docs/benchmark.md) across owner-only, worker, review and full milestone runs. Failed and incomparable pairs remain visible.
+
+These tools run offline and check supplied records. Collect runtime evidence separately before drawing conclusions about routing, isolation or savings.
 
 ## Use
 
@@ -120,7 +127,7 @@ python3 install.py --restore "/absolute/path/to/backup"
 python3 install.py --restore "/absolute/path/to/backup" --apply
 ```
 
-Restore checks installed contents first. If a file changed after installation, reconcile manually so later edits are not lost. Restore removes newly installed files and restores prior contents and modes. Empty directories and private backups remain. Use only your own trusted backup, then restart Codex.
+Restore checks contents and modes before writing. After an interrupted install or restore, rerun restore against the same backup. Files already in their original state are skipped, including new files that are still absent. If a file changed after installation, reconcile manually so later edits are not lost. Restore removes newly installed files and restores prior contents and modes. Empty directories and private backups remain. Use only your own trusted backup, then restart Codex.
 
 ## Versioning
 
