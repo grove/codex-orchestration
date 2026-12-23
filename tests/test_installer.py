@@ -1,0 +1,106 @@
+"""Offline tests: all personal paths are redirected to temporary directories."""
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import tomllib
+import unittest
+
+KIT = Path(__file__).resolve().parents[1]
+
+
+class InstallerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.home = Path(self.temp.name)
+        self.root = self.home / "custom-codex"
+        self.skill = self.home / ".agents/skills/milestone-delivery"
+        self.env = dict(os.environ, HOME=str(self.home), CODEX_HOME=str(self.root))
+
+    def run_installer(self, *args, success=True):
+        result = subprocess.run(
+            [sys.executable, str(KIT / "install.py"), *args],
+            env=self.env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
+    def test_preview_apply_idempotence_restore(self):
+        self.run_installer()
+        self.assertFalse(self.root.exists())
+        self.assertFalse(self.skill.exists())
+        out = self.run_installer("--apply")
+        self.assertIn("Private backup:", out)
+        backup, = self.root.glob("milestone-backup-*")
+        config = tomllib.loads((self.root / "config.toml").read_text())
+        self.assertEqual(config, tomllib.loads((KIT / "config.toml").read_text()))
+        self.assertEqual(len(list((self.root / "agents").glob("*.toml"))), 6)
+        for path in (KIT / "agents").glob("*.toml"):
+            self.assertEqual(path.read_bytes(), (self.root / "agents" / path.name).read_bytes())
+        self.assertTrue((self.skill / "SKILL.md").is_file())
+        self.assertIn("No changes.", self.run_installer("--apply"))
+        self.run_installer("--restore", str(backup))
+        self.assertTrue((self.root / "config.toml").is_file())
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertFalse((self.root / "config.toml").exists())
+        self.assertFalse((self.skill / "SKILL.md").exists())
+        self.assertFalse(list((self.root / "agents").glob("*.toml")))
+
+    def test_merge_and_restore_preserve_unrelated_values(self):
+        self.root.mkdir()
+        config = self.root / "config.toml"
+        original = b'model = "other"\nservice_tier = "fast" # previous choice\n[agents]\nmax_threads = 9\ndefault_subagent_model = "another"\n[example]\nvalue = true\n'
+        config.write_bytes(original)
+        config.chmod(0o640)
+        policy = self.root / "AGENTS.md"
+        policy.write_bytes(b"# Existing notes\n")
+        out = self.run_installer("--apply")
+        self.assertIn("WARNING", out)
+        merged = tomllib.loads(config.read_text())
+        self.assertEqual(merged["service_tier"], "default")
+        self.assertEqual(merged["agents"]["max_threads"], 4)
+        self.assertNotIn("max_concurrent_threads_per_session", merged["agents"])
+        self.assertEqual(merged["agents"]["default_subagent_model"], "another")
+        self.assertEqual(merged["example"], {"value": True})
+        self.assertTrue(policy.read_bytes().startswith(b"# Existing notes\n"))
+        self.assertEqual(config.stat().st_mode & 0o777, 0o600)
+        backup, = self.root.glob("milestone-backup-*")
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(config.read_bytes(), original)
+        self.assertEqual(config.stat().st_mode & 0o777, 0o640)
+        self.assertEqual(policy.read_bytes(), b"# Existing notes\n")
+
+    def test_conflicting_role_fails_before_writes(self):
+        role = self.root / "agents/repo_mapper.toml"
+        role.parent.mkdir(parents=True)
+        role.write_text("custom content")
+        self.run_installer("--apply", success=False)
+        self.assertFalse((self.root / "config.toml").exists())
+        self.assertEqual(role.read_text(), "custom content")
+        self.assertFalse(self.skill.exists())
+
+    def test_conflicting_concurrency_aliases(self):
+        self.root.mkdir()
+        config = self.root / "config.toml"
+        original = "[agents]\nmax_threads = 5\nmax_concurrent_threads_per_session = 6\n"
+        config.write_text(original)
+        self.run_installer("--apply", success=False)
+        self.assertEqual(config.read_text(), original)
+        self.assertFalse(self.skill.exists())
+
+    def test_restore_refuses_later_edits(self):
+        self.run_installer("--apply")
+        backup, = self.root.glob("milestone-backup-*")
+        config = self.root / "config.toml"
+        config.write_text("# updated after installation\n")
+        self.run_installer("--restore", str(backup), "--apply", success=False)
+        self.assertEqual(config.read_text(), "# updated after installation\n")
+        self.assertTrue((self.skill / "SKILL.md").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
