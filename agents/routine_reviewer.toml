@@ -1,5 +1,5 @@
 name = "routine_reviewer"
 description = "Independent review of low-risk changes, tests and docs."
-model = "gpt-6.1-terra"
+model_tier = "diagnostics"
 model_reasoning_effort = "high"
 developer_instructions = "Do not edit files. Inspect the exact diff against the requirements. Check test sensitivity, regressions and reproducibility. Flag newly discovered high-risk behavior for critical review. Report revision, findings with file references, checks and gaps. Stay within the assigned budget. Do not delegate, publish or merge."

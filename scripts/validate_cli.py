@@ -15,6 +15,9 @@ import tomllib
 
 KIT = Path(__file__).resolve().parents[1]
 TIMEOUT = 20
+sys.path.insert(0, str(KIT))
+from model_registry import load_registry, targets
+NATIVE = targets(load_registry(KIT / "models.toml"))
 
 
 def require(condition, message):
@@ -145,7 +148,7 @@ def main():
             for name in ("balanced", "milestone"):
                 profile = config.parent / f"{name}.config.toml"
                 profile_bytes = profile.read_bytes()
-                require(profile_bytes == (KIT / "profiles" / profile.name).read_bytes(),
+                require(profile_bytes == NATIVE["profiles/"+profile.name],
                         f"Installed {name} profile differs from source")
                 # The app-server subcommand does not accept --profile on all versions.
                 # Verify selection via the local MCP list command (no servers configured).
@@ -168,7 +171,7 @@ def main():
                     config.write_bytes(original)
             require(config.read_bytes() == original, "Global settings changed during validation")
             run([sys.executable, str(KIT / "install.py"), "--apply", "--overwrite-defaults"], env, project)
-            verify_config_and_skill(exe, env, project, tomllib.loads((KIT / "config.toml").read_text()),
+            verify_config_and_skill(exe, env, project, tomllib.loads(NATIVE["config.toml"].decode()),
                                     "explicit global opt-in")
             print("NOT TESTED: layered session metadata, authenticated routing, context exclusion, actual request tier or usage")
             return 0

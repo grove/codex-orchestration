@@ -1,5 +1,6 @@
 """Offline tests: all personal paths are redirected to temporary directories."""
 import os
+import json
 import shutil
 from pathlib import Path
 import subprocess
@@ -9,6 +10,9 @@ import tomllib
 import unittest
 
 KIT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(KIT))
+from model_registry import load_registry, targets
+NATIVE = targets(load_registry(KIT / "models.toml"))
 
 
 class InstallerTests(unittest.TestCase):
@@ -39,10 +43,10 @@ class InstallerTests(unittest.TestCase):
         backup, = self.root.glob("milestone-backup-*")
         self.assertFalse((self.root / "config.toml").exists())
         for name in ("balanced.config.toml", "milestone.config.toml"):
-            self.assertEqual((self.root / name).read_bytes(), (KIT / "profiles" / name).read_bytes())
+            self.assertEqual((self.root / name).read_bytes(), NATIVE["profiles/"+name])
         self.assertEqual(len(list((self.root / "agents").glob("*.toml"))), 6)
         for path in (KIT / "agents").glob("*.toml"):
-            self.assertEqual(path.read_bytes(), (self.root / "agents" / path.name).read_bytes())
+            self.assertEqual(NATIVE["agents/"+path.name], (self.root / "agents" / path.name).read_bytes())
         self.assertTrue((self.skill / "SKILL.md").is_file())
         self.assertIn("No changes.", self.run_installer("--apply"))
         self.run_installer("--restore", str(backup))
@@ -86,7 +90,9 @@ class InstallerTests(unittest.TestCase):
         self.root.joinpath("AGENTS.md").write_bytes(
             b"# Existing user notes\n\n" + fixture.joinpath("AGENTS.md.fixture").read_bytes()
         )
-        shutil.copytree(KIT / "agents", self.root / "agents")
+        (self.root / "agents").mkdir()
+        for path in (KIT / "agents").glob("*.toml"):
+            (self.root / "agents" / path.name).write_bytes(NATIVE["agents/"+path.name])
         for name in ("SKILL.md", "checkpoint.md"):
             shutil.copyfile(fixture / "milestone-delivery" / (name + ".fixture"), self.skill / name)
         tracked = [self.root / "config.toml", self.root / "AGENTS.md", *self.skill.iterdir()]
@@ -146,7 +152,7 @@ class InstallerTests(unittest.TestCase):
         self.assertFalse(self.root.exists())
         self.run_installer("--apply", "--overwrite-defaults")
         config = self.root / "config.toml"
-        self.assertEqual(tomllib.loads(config.read_text()), tomllib.loads((KIT / "config.toml").read_text()))
+        self.assertEqual(tomllib.loads(config.read_text()), tomllib.loads(NATIVE["config.toml"].decode()))
         backup, = self.root.glob("milestone-backup-*")
         self.run_installer("--restore", str(backup), "--overwrite-defaults", success=False)
         self.run_installer("--restore", str(backup), "--apply")
@@ -167,7 +173,7 @@ class InstallerTests(unittest.TestCase):
         before = b"# Existing notes\n\n" + (KIT / "tests/fixtures/v0.2.0/AGENTS.md.fixture").read_bytes()
         policy.write_bytes(before)
         config = self.root / "config.toml"
-        global_before = (KIT / "config.toml").read_bytes()
+        global_before = NATIVE["config.toml"]
         config.write_bytes(global_before)
         self.run_installer("--apply")
         self.assertEqual(policy.read_bytes(), b"# Existing notes\n\n" + (KIT / "AGENTS.md").read_bytes())
@@ -176,6 +182,102 @@ class InstallerTests(unittest.TestCase):
         self.run_installer("--restore", str(backup), "--apply")
         self.assertEqual(policy.read_bytes(), before)
         self.assertEqual(config.read_bytes(), global_before)
+
+    def migration_inputs(self, new_model="example-approved-successor", effort="high"):
+        registry = self.home / "proposed.toml"
+        registry.write_text((KIT / "models.toml").read_text().replace("gpt-6-luna", new_model)
+                            + '\n[effort_overrides]\n"agents/implementation_worker.toml" = "' + effort + '"\n')
+        rendered = targets(load_registry(registry))
+        pairs = {}
+        for payload in rendered.values():
+            data = tomllib.loads(payload.decode())
+            pairs.setdefault(data["model"], set()).add(data["model_reasoning_effort"])
+        catalog = self.home / "catalog.json"
+        catalog.write_text(json.dumps({"data": [
+            {"model": model, "supportedReasoningEfforts": [{"reasoningEffort": e} for e in sorted(efforts)]}
+            for model, efforts in pairs.items()], "nextCursor": None}))
+        return registry, catalog
+
+    def test_explicit_migration_preview_apply_rollback(self):
+        self.run_installer("--apply")
+        registry, catalog = self.migration_inputs()
+        args = ("--registry", str(registry), "--catalog", str(catalog))
+        role = self.root / "agents/implementation_worker.toml"
+        before = role.read_bytes()
+        state = self.root / "orchestration-managed.json"
+        state_before = state.read_bytes()
+        self.run_installer("--check-models", *args)
+        self.run_installer("--apply", *args, success=False)
+        self.assertEqual(role.read_bytes(), before)
+        out = self.run_installer("--update-models", *args)
+        self.assertIn("Migrate agents/implementation_worker.toml", out)
+        self.assertEqual(role.read_bytes(), before)
+        self.assertEqual(state.read_bytes(), state_before)
+        out = self.run_installer("--update-models", "--apply", *args)
+        backup = Path(next(line.split("Private backup: ",1)[1] for line in out.splitlines() if line.startswith("Private backup: ")))
+        data = tomllib.loads(role.read_text())
+        self.assertEqual(data["model"], "example-approved-successor")
+        self.assertEqual(data["model_reasoning_effort"], "high")
+        self.assertFalse((self.root / "config.toml").exists())
+        self.assertIn("No changes.", self.run_installer("--apply", *args))
+        self.run_installer("--restore", str(backup), "--apply")
+        self.assertEqual(role.read_bytes(), before)
+        self.assertEqual(state.read_bytes(), state_before)
+
+    def test_migration_rejects_modified_role_atomically(self):
+        self.run_installer("--apply")
+        registry, catalog = self.migration_inputs()
+        role = self.root / "agents/repo_mapper.toml"
+        role.write_bytes(role.read_bytes() + b"\n# local edit\n")
+        other = self.root / "agents/implementation_worker.toml"
+        before = other.read_bytes()
+        self.run_installer("--update-models", "--apply", "--registry", str(registry),
+                           "--catalog", str(catalog), success=False)
+        self.assertEqual(other.read_bytes(), before)
+        self.assertTrue(role.read_bytes().endswith(b"# local edit\n"))
+
+    def test_catalog_rejects_missing_model_effort_and_pagination(self):
+        registry, catalog = self.migration_inputs()
+        args = ("--check-models", "--registry", str(registry), "--catalog", str(catalog))
+        original = json.loads(catalog.read_text())
+        for bad in ({"data": [], "nextCursor": None},
+                    {"data": original["data"], "nextCursor": "more"},
+                    {"data": [{"model": item["model"], "supportedReasoningEfforts": []}
+                              for item in original["data"]]}):
+            catalog.write_text(json.dumps(bad))
+            self.run_installer(*args, success=False)
+            self.assertFalse(self.root.exists())
+
+    def test_invalid_registry_and_missing_catalog_fail_without_writes(self):
+        registry, _ = self.migration_inputs()
+        self.run_installer("--apply", "--registry", str(registry), success=False)
+        self.run_installer("--update-models", "--registry", str(registry), success=False)
+        registry.write_text('[tiers.economy]\nmodel = "anything"\n')
+        self.run_installer("--registry", str(registry), success=False)
+        self.assertFalse(self.root.exists())
+
+    def test_malformed_managed_state_is_not_used(self):
+        self.run_installer("--apply")
+        state = self.root / "orchestration-managed.json"
+        role = self.root / "agents/repo_mapper.toml"
+        before = role.read_bytes()
+        state.write_text('{"schema":1,"files":{"arbitrary/path":"bad"}}')
+        self.run_installer("--apply", success=False)
+        self.assertEqual(role.read_bytes(), before)
+
+    def test_previous_version_managed_files_can_migrate(self):
+        self.root.mkdir()
+        fixture = KIT / "tests/fixtures/v0.3.0"
+        self.root.joinpath("AGENTS.md").write_bytes((fixture/"AGENTS.md.fixture").read_bytes())
+        self.root.joinpath("agents").mkdir()
+        for path in (fixture/"agents").glob("*.fixture"):
+            self.root.joinpath("agents", path.name.removesuffix(".fixture")).write_bytes(path.read_bytes())
+        for path in (fixture/"profiles").glob("*.fixture"):
+            self.root.joinpath(path.name.removesuffix(".fixture")).write_bytes(path.read_bytes())
+        registry, catalog = self.migration_inputs()
+        self.run_installer("--update-models","--apply","--registry",str(registry),"--catalog",str(catalog))
+        self.assertEqual(tomllib.loads((self.root/"agents/repo_mapper.toml").read_text())["model"], "example-approved-successor")
+        self.assertEqual((self.root/"AGENTS.md").read_bytes(), (KIT/"AGENTS.md").read_bytes())
 
     def test_edited_previous_kit_policy_is_not_overwritten(self):
         self.root.mkdir()

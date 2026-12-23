@@ -11,4 +11,4 @@ Before publishing a release:
 - Review the exact files and test results. Ensure no personal configs, auth files, backups, sensitive logs, or benchmarks with private evidence are present.
 - After approval, create a GitHub release with a matching `vMAJOR.MINOR.PATCH` tag on the verified commit. Include installation, upgrade and rollback instructions and validation limitations. Do not create a tag until its release boundary is authorized.
 
-Version 0.3.0 is a candidate pending authenticated qualification. A version file alone does not mean a GitHub release or tag exists.
+Version 0.4.0 is a candidate pending authenticated qualification. A version file alone does not mean a GitHub release or tag exists.

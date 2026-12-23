@@ -15,7 +15,11 @@ The latter requires a compatible preinstalled Codex CLI providing strict startup
 
 CI runs the Python-only checks on macOS and Linux for Python 3.11, 3.12 and 3.13. It does not install Codex, use credentials, invoke model turns or verify account-specific features.
 
-## Candidate validation record (0.3.0)
+## Candidate validation record (0.4.0)
+
+On 2026-12-23, Linux Python 3.12.16 and 3.13.5 each passed all 20 installer tests and the offline CLI validator (Codex 0.172.0-alpha.2). Synthetic catalog tests exercised compatibility, missing/unsupported models and efforts, pagination, explicit migration approval, migration from exact v0.3.0 bytes, conflict refusal, state validation and rollback. The default registry rendered all nine legacy native files byte-for-byte; Python/TOML syntax, workflow YAML and personal-path checks passed. No authenticated catalog or live model routing was verified. Consult Actions for the exact candidate CI run.
+
+## Previous candidate validation record (0.3.0)
 
 On 2026-12-23, in a Linux test environment:
 

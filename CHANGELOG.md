@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.0 — pending authenticated qualification
+
+- Centralize explicit model IDs and allowed efforts in a capability-tier registry; render native configurations from stable role/profile templates.
+- Add offline compatibility checks against a supplied complete account model catalog, with warnings for hidden models or successor metadata.
+- Require explicit preview/apply migration, a catalog, and an unchanged managed-file record or exact shipped legacy file. Global preferences stay untouched.
+- Back up and restore managed-file metadata with native configs; block customized files and invalid catalogs.
+
 ## 0.3.0 — pending authenticated qualification
 
 - Preserve global configuration byte-for-byte by default, including absent settings.

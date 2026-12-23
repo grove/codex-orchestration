@@ -1,4 +1,4 @@
-model = "gpt-6.3-astra"
+model_tier = "advanced"
 model_reasoning_effort = "high"
 service_tier = "default"
 

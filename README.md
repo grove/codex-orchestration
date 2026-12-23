@@ -14,7 +14,7 @@ A risk-aware, usage-conscious configuration kit for personal Codex CLI settings.
 | `routine_reviewer` | GPT-6.1 Terra | High |
 | `critical_reviewer` | GPT-6.3 Astra | High |
 
-The installer leaves global `config.toml` unchanged by default, including missing values. The named roles retain their own model and effort settings. No new default model or effort is imposed on unnamed agents.
+The installer leaves global `config.toml` unchanged by default, including missing values. The named roles retain their capability tier and effort requirements. The installer renders concrete model IDs from `models.toml`. The files in `agents/`, `profiles/`, and the root `config.toml` are source templates, not native Codex configuration; do not copy them directly. No new default model or effort is imposed on unnamed agents.
 
 ## Configuration profiles
 
@@ -24,7 +24,7 @@ The installer leaves global `config.toml` unchanged by default, including missin
 | `codex --profile balanced` | GPT-6.2 Sol High | Standard | 4 |
 | `codex --profile milestone` | GPT-6.3 Astra High | Standard | 4 |
 
-Both profiles enable native subagents. Four is a ceiling, not a target. Profile files are installed as `$CODEX_HOME/balanced.config.toml` and `$CODEX_HOME/milestone.config.toml`. They layer over the global config when explicitly selected; project and managed overrides can still affect the effective settings. Existing nonidentical profile files are conflicts, not overwritten.
+Both profiles enable native subagents. Four is a ceiling, not a target. Profile files are installed as `$CODEX_HOME/balanced.config.toml` and `$CODEX_HOME/milestone.config.toml`. They layer over the global config when explicitly selected; project and managed overrides can still affect the effective settings. Existing nonidentical profile files are conflicts by default. Explicit model migrations can update only exact, previously kit-managed files.
 
 A normal session continues to use your configured model and settings. If the file is absent, Codex uses its own defaults; installation does not create it. If agents are explicitly disabled globally, the installer warns and leaves the setting unchanged. Selecting an orchestration profile enables them for that profile, subject to policy.
 
@@ -50,7 +50,7 @@ The installer:
 - Preserves the entire global `$CODEX_HOME/config.toml` byte-for-byte, including unset preferences and file mode. Installs the two optional session profiles separately.
 - Appends personal instructions to `AGENTS.md`, installs six roles in `agents/`, and installs the skill and checkpoint template in `~/.agents/skills/milestone-delivery` even with a custom `CODEX_HOME`.
 - Preserves existing unnamed-agent defaults and unrelated TOML values. Warns about unnamed-agent defaults or disabled agents. If both concurrency aliases exist, it stops for manual reconciliation.
-- Upgrades unmodified policy and skill files from the original milestone kit and unmodified policy from version 0.2.0 in place. Edited copies are left for manual reconciliation.
+- Upgrades unmodified policy and skill files from the original milestone kit and unmodified policy from versions 0.2.0 and 0.3.0 in place. Edited copies are left for manual reconciliation.
 - Creates a private backup of changed files, with original contents and modes, before applying. Never share this backup: configuration may contain secrets.
 
 There are no network downloads by the installer, sandbox-permission changes, plugins, or repository edits. Changed configuration and policy files are written with mode 0600. If a conflict, duplicate role, symlink, ambiguous TOML key or global override blocks installation, compare the shipped files and reconcile manually before retrying. Project settings, profiles, runtime overrides and managed policy may change effective settings.
@@ -65,6 +65,20 @@ python3 install.py --apply --overwrite-defaults  # apply
 ```
 
 Only those five global fields are changed; the installer preserves other TOML values. On legacy configs the concurrency alias `max_threads` is updated in place. Profile conflicts still stop installation, even with this flag. Upgrading from an earlier installer does not reconstruct or automatically revert previously overwritten settings; restore an appropriate trusted backup before upgrading if needed, or edit the global config deliberately.
+
+## Model changes and compatibility
+
+The central [model registry](models.toml) maps capability tiers to explicit model IDs and allowed efforts. The installer renders native files without tier placeholders; the workflows keep stable role names.
+
+Keep a private proposed registry and provide a complete, sanitized account-scoped model catalog (see [model migration](docs/model-migration.md)). No model is selected automatically, and a catalog result is evidence about that supplied snapshot, not proof of live access.
+
+```sh
+python3 install.py --check-models --catalog /path/to/catalog.json --registry /path/to/proposed-models.toml
+python3 install.py --update-models --catalog /path/to/catalog.json --registry /path/to/proposed-models.toml
+python3 install.py --update-models --apply --catalog /path/to/catalog.json --registry /path/to/proposed-models.toml
+```
+
+Review the preview before applying. Preserve the approved registry for subsequent installs. The migration flag changes only model and effort fields in unmodified previously managed files, never global preferences. The private `orchestration-managed.json` record and all changed native files are backed up together; edited files block migration and require manual reconciliation. A clean first install of the shipped registry remains offline.
 
 ## Verify once
 

@@ -1,0 +1,17 @@
+# Explicit user-selected model IDs and allowable efforts. Edit a private copy
+# to propose replacements; verify them against your own account catalog.
+[tiers.economy]
+model = "gpt-6-luna"
+efforts = ["high", "xhigh"]
+
+[tiers.balanced]
+model = "gpt-6.2-sol"
+efforts = ["high"]
+
+[tiers.diagnostics]
+model = "gpt-6.1-terra"
+efforts = ["high"]
+
+[tiers.advanced]
+model = "gpt-6.3-astra"
+efforts = ["high"]
